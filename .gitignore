@@ -1,0 +1,8 @@
+# Ne jamais commiter les fichiers d'environnement
+# qui contiennent des credentials
+.env
+.env.laptop
+
+# Par contre on versionne les fichiers d'exemple
+# pour que les autres sachent quoi remplir
+# (voir .env.example et .env.laptop.example)

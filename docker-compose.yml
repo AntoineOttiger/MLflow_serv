@@ -1,0 +1,87 @@
+services:
+
+  # --- Stockage des artefacts (modèles, fichiers) ---
+  minio:
+    image: minio/minio:latest
+    container_name: minio
+    ports:
+      - "${MINIO_API_PORT}:9000"
+      - "${MINIO_UI_PORT}:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio-data:/data
+    networks:
+      - ml-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # --- Création automatique du bucket MLflow dans MinIO ---
+  minio-init:
+    image: minio/mc:latest
+    container_name: minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+        mc alias set local http://minio:9000 ${MINIO_USER} ${MINIO_PASSWORD};
+        mc mb --ignore-existing local/${MINIO_BUCKET};
+        echo 'Bucket ${MINIO_BUCKET} créé avec succès';
+      "
+    networks:
+      - ml-network
+
+  # --- Serveur MLflow (tracking + UI) ---
+  mlflow-server:
+    build: ./mlflow-server
+    container_name: mlflow-server
+    ports:
+      - "${MLFLOW_PORT}:5000"
+    environment:
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_PASSWORD}
+    depends_on:
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    volumes:
+      - mlflow-db:/app 
+    networks:
+      - ml-network
+    restart: unless-stopped
+    healthcheck:
+      disable: true
+
+  # --- Script d'entraînement (tourne une fois et s'arrête) ---
+  trainer:
+    build: ./trainer
+    container_name: trainer
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow-server:5000
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_PASSWORD}
+    depends_on:
+      - mlflow-server
+    networks:
+      - ml-network
+
+volumes:
+  minio-data:
+    name: mlflow-minio-data
+  mlflow-db:               # ← ajouter ceci
+    name: mlflow-db-data
+
+networks:
+  ml-network:
+    name: ml-network
+    driver: bridge

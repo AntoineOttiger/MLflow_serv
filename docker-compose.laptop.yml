@@ -1,0 +1,12 @@
+services:
+
+  trainer:
+    build: ./trainer
+    container_name: trainer-laptop
+    env_file:
+      - .env.laptop
+    environment:
+      MLFLOW_TRACKING_URI: http://${SERVER_IP}:${MLFLOW_PORT}
+      MLFLOW_S3_ENDPOINT_URL: http://${SERVER_IP}:${MINIO_API_PORT}
+      AWS_ACCESS_KEY_ID: ${MINIO_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_PASSWORD}
